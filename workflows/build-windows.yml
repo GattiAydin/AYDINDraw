@@ -1,0 +1,74 @@
+name: Build AYDIN Draw (Windows x64)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout AYDIN Draw source
+        uses: actions/checkout@v4
+
+      - name: Clone JUCE
+        shell: pwsh
+        run: |
+          if (!(Test-Path "third_party/JUCE/CMakeLists.txt")) {
+            git clone --depth 1 --branch 9.0.7 https://github.com/juce-framework/JUCE.git third_party/JUCE
+            if ($LASTEXITCODE -ne 0) {
+              git clone --depth 1 https://github.com/juce-framework/JUCE.git third_party/JUCE
+            }
+          }
+
+      - name: Configure CMake (Visual Studio x64)
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3 and Standalone (Release)
+        run: cmake --build build --config Release --target AYDINDraw_VST3 AYDINDraw_Standalone --parallel
+
+      - name: Package Windows Release Folder
+        shell: pwsh
+        run: |
+          $stage = "release_win/AYDIN_Draw_v2.1_Windows_x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse -Force "build/AYDINDraw_artefacts/Release/VST3/AYDIN Draw.vst3" "$stage/"
+          if (Test-Path "build/AYDINDraw_artefacts/Release/Standalone/AYDIN Draw.exe") {
+            Copy-Item -Force "build/AYDINDraw_artefacts/Release/Standalone/AYDIN Draw.exe" "$stage/"
+          }
+          $bat = @(
+            '@echo off'
+            'echo =========================================='
+            'echo    AYDIN Draw v2.1 - Windows Kurulumu'
+            'echo =========================================='
+            'if not exist "C:\Program Files\Common Files\VST3" mkdir "C:\Program Files\Common Files\VST3"'
+            'xcopy /E /I /Y "%~dp0AYDIN Draw.vst3" "C:\Program Files\Common Files\VST3\AYDIN Draw.vst3"'
+            'if %ERRORLEVEL% NEQ 0 ('
+            '  echo.'
+            '  echo HATA: Bu dosyaya SAG TIKLAYIP "Yonetici olarak calistir" secin!'
+            '  pause'
+            '  exit /b 1'
+            ')'
+            'echo.'
+            'echo Kurulum tamamlandi! FL Studio -> Manage Plugins -> Find installed plugins.'
+            'pause'
+          )
+          $bat | Set-Content -Encoding ASCII "$stage/1_KURULUM_BASLAT.bat"
+          $txt = @(
+            'AYDIN Draw v2.1 - Windows (64-bit) Kurulum'
+            '=========================================='
+            '1. 1_KURULUM_BASLAT.bat dosyasina SAG TIKLA -> Yonetici olarak calistir.'
+            '2. FL Studio -> Options -> Manage Plugins -> Find installed plugins.'
+            '3. Mikser kanalinda "AYDIN Draw" sec!'
+            ''
+            'Manuel Kurulum: "AYDIN Draw.vst3" klasorunu C:\Program Files\Common Files\VST3\ icine kopyala.'
+          )
+          $txt | Set-Content -Encoding ASCII "$stage/OKU_KURULUM.txt"
+
+      - name: Upload Windows VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AYDIN_Draw_v2.1_Windows_x64
+          path: release_win/AYDIN_Draw_v2.1_Windows_x64
+          retention-days: 30
